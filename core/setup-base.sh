@@ -153,7 +153,7 @@ deploy_nginx_configuration() {
     nginx_enabled_dir=$(get_config_path "nginx_enabled")
     
     # Copy and customize the portal configuration
-    cp "$SCRIPT_DIR/nginx/diycloud-portal.conf" "$nginx_sites_dir/diycloud-portal.conf"
+    cp "$SCRIPT_DIR/nginx/portal.conf" "$nginx_sites_dir/diycloud-portal.conf"
     
     # Replace variables in the portal configuration
     sed -i "s|SERVER_NAME|$SERVER_NAME|g" "$nginx_sites_dir/diycloud-portal.conf"
