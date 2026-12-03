@@ -168,6 +168,14 @@ add_user_to_db() {
         return 1
     fi
     
+    # Skip if the user is already in the database (the user management API
+    # inserts the user and its resource allocation before calling this script)
+    local existing_id=$(sqlite3 "${DB_FILE}" "SELECT id FROM users WHERE username='${username}';")
+    if [[ -n "${existing_id}" ]]; then
+        log_message "User already in database, skipping insert: ${username}" "info"
+        return 0
+    fi
+    
     # Hash the password (simple hash for example, use bcrypt in production)
     local password_hash=$(echo -n "${password}" | sha256sum | cut -d' ' -f1)
     
