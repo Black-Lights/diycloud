@@ -18,6 +18,7 @@
 # This script provides a RESTful API for user management using Flask.
 
 import os
+import re
 import sys
 import json
 import sqlite3
@@ -33,6 +34,12 @@ RESOURCES_PATH = '/opt/diycloud/resources'
 TOKEN_EXPIRY_DAYS = 1
 PORT = 5000
 DEBUG = False
+
+# Linux user names: a lowercase letter or underscore first, then lowercase
+# letters, digits, underscores or hyphens, at most 32 characters. The same rule
+# is is_valid_username in lib/common.sh, which create_user.sh also enforces.
+USERNAME_PATTERN = re.compile(r'[a-z_][a-z0-9_-]{0,31}')
+VALID_ROLES = ('user', 'admin')
 
 # Initialize Flask application
 app = Flask(__name__)
@@ -284,6 +291,14 @@ def create_user(user):
     email = data.get('email', '')
     role = data.get('role', 'user')
     is_active = data.get('is_active', True)
+
+    # Validate before anything is stored or passed to create_user.sh
+    # (fullmatch, because "$" in a regex also matches before a trailing newline)
+    if not isinstance(username, str) or not USERNAME_PATTERN.fullmatch(username):
+        return jsonify({'error': 'Invalid username: use a lowercase letter or underscore first, '
+                                 'then lowercase letters, digits, underscores or hyphens, at most 32 characters'}), 400
+    if role not in VALID_ROLES:
+        return jsonify({'error': 'Invalid role: must be user or admin'}), 400
     
     # Check if username already exists
     existing_user = query_db('SELECT id FROM users WHERE username = ?', [username], one=True)

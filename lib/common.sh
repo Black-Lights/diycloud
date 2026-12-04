@@ -239,12 +239,27 @@ get_fqdn() {
 is_valid_username() {
     local username="$1"
     
-    # Check if username is valid (alphanumeric plus underscore and dash)
-    if [[ "${username}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+    # Linux user name rules: start with a lowercase letter or underscore, then
+    # lowercase letters, digits, underscores or hyphens, at most 32 characters.
+    # This keeps names that useradd would refuse (or read as an option, such as
+    # "-r") out of the system, and keeps quotes and spaces out of SQL and paths.
+    # user_management.py applies the same rule before it calls create_user.sh.
+    if [[ "${username}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
         return 0
     else
         return 1
     fi
+}
+
+# Function to quote a value as an SQL string literal for the sqlite3 CLI
+# Doubles every single quote and wraps the value in single quotes, so whatever
+# the value contains is stored as text and never read as SQL.
+# Usage: sqlite3 "${db}" "SELECT id FROM users WHERE username=$(sql_quote "${username}");"
+sql_quote() {
+    local value="$1"
+    local quote="'"
+
+    printf "'%s'" "${value//${quote}/${quote}${quote}}"
 }
 
 # Function to prompt for user input
@@ -369,6 +384,7 @@ export -f get_primary_ip
 export -f get_hostname
 export -f get_fqdn
 export -f is_valid_username
+export -f sql_quote
 export -f prompt_input
 export -f prompt_password
 export -f prompt_yn

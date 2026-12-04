@@ -110,6 +110,28 @@ if [[ -z "${USERNAME}" ]]; then
     usage
 fi
 
+# Validate every caller-supplied value before it reaches SQL or cgroup paths
+if ! is_valid_username "${USERNAME}"; then
+    log_message "Invalid username: use a lowercase letter or underscore first, then lowercase letters, digits, underscores or hyphens, at most 32 characters" "error" >&2
+    exit 1
+fi
+if [[ ! "${CPU_LIMIT}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    log_message "Invalid CPU limit: must be a number of cores, such as 1 or 1.5" "error" >&2
+    exit 1
+fi
+if [[ ! "${MEM_LIMIT}" =~ ^[0-9]+$ ]]; then
+    log_message "Invalid memory limit: must be a whole number of MB" "error" >&2
+    exit 1
+fi
+if [[ ! "${DISK_QUOTA}" =~ ^[0-9]+$ ]]; then
+    log_message "Invalid disk quota: must be a whole number of MB" "error" >&2
+    exit 1
+fi
+if [[ "${GPU_ACCESS}" != "true" && "${GPU_ACCESS}" != "false" ]]; then
+    log_message "Invalid GPU access value: must be true or false" "error" >&2
+    exit 1
+fi
+
 # Function to check if user exists
 check_user_exists() {
     local username="$1"
@@ -122,13 +144,13 @@ check_user_exists() {
     
     # Check if database user exists
     if [[ -f "${DB_FILE}" ]]; then
-        if ! sqlite3 "${DB_FILE}" "SELECT COUNT(*) FROM users WHERE username='${username}';" | grep -q "1"; then
+        if ! sqlite3 "${DB_FILE}" "SELECT COUNT(*) FROM users WHERE username=$(sql_quote "${username}");" | grep -q "1"; then
             log_message "Database user does not exist: ${username}" "error"
             return 1
         fi
     else
         log_message "Database file not found: ${DB_FILE}" "warning"
-    }
+    fi
     
     return 0
 }
@@ -149,7 +171,9 @@ update_database() {
     fi
     
     # Get user ID
-    local user_id=$(sqlite3 "${DB_FILE}" "SELECT id FROM users WHERE username='${username}';")
+    local quoted_username
+    quoted_username=$(sql_quote "${username}")
+    local user_id=$(sqlite3 "${DB_FILE}" "SELECT id FROM users WHERE username=${quoted_username};")
     
     if [[ -z "${user_id}" ]]; then
         log_message "User ID not found for: ${username}" "error"
@@ -160,11 +184,11 @@ update_database() {
     local mem_db="${mem_limit}M"
     local disk_db="${disk_quota}M"
     
-    # Update resource allocations
+    # Update resource allocations (text values quoted, numbers validated above)
     sqlite3 "${DB_FILE}" <<EOF
 UPDATE resource_allocations 
-SET cpu_limit=${cpu_limit}, mem_limit='${mem_db}', disk_quota='${disk_db}', gpu_access=${gpu_access} 
-WHERE user_id=${user_id};
+SET cpu_limit=${cpu_limit}, mem_limit=$(sql_quote "${mem_db}"), disk_quota=$(sql_quote "${disk_db}"), gpu_access=${gpu_access}
+WHERE user_id=(SELECT id FROM users WHERE username=${quoted_username});
 EOF
     
     log_message "Database updated successfully" "info"

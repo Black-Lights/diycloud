@@ -97,6 +97,21 @@ update_user_resource_limits() {
     local disk_quota="$4"
     local gpu_access="${5:-false}"
     
+    # Refuse anything but a valid user name and plain numbers before the values
+    # reach cgroup paths or the SQL below
+    if ! is_valid_username "${username}"; then
+        log_message "Invalid username, resource limits not updated" "error"
+        return 1
+    fi
+    if [[ ! "${cpu_limit}" =~ ^[0-9]+(\.[0-9]+)?$ || ! "${mem_limit}" =~ ^[0-9]+$ || ! "${disk_quota}" =~ ^[0-9]+$ ]]; then
+        log_message "Invalid resource limits for ${username}: CPU must be a number, memory and disk whole MB" "error"
+        return 1
+    fi
+    if [[ "${gpu_access}" != "true" && "${gpu_access}" != "false" ]]; then
+        log_message "Invalid GPU access value for ${username}: must be true or false" "error"
+        return 1
+    fi
+
     log_message "Updating resource limits for user: ${username}" "info"
     
     # Apply the new limits
@@ -105,13 +120,15 @@ update_user_resource_limits() {
     # Update database if it exists
     local db_file="/opt/diycloud/usermgmt/db/users.db"
     if [[ -f "${db_file}" ]]; then
-        local user_id=$(sqlite3 "${db_file}" "SELECT id FROM users WHERE username='${username}';")
+        local quoted_username
+        quoted_username=$(sql_quote "${username}")
+        local user_id=$(sqlite3 "${db_file}" "SELECT id FROM users WHERE username=${quoted_username};")
         if [[ -n "${user_id}" ]]; then
             log_message "Updating resource limits in database for user: ${username}" "info"
             sqlite3 "${db_file}" <<EOF
 UPDATE resource_allocations 
-SET cpu_limit=${cpu_limit}, mem_limit='${mem_limit}M', disk_quota='${disk_quota}M', gpu_access=${gpu_access} 
-WHERE user_id=${user_id};
+SET cpu_limit=${cpu_limit}, mem_limit=$(sql_quote "${mem_limit}M"), disk_quota=$(sql_quote "${disk_quota}M"), gpu_access=${gpu_access}
+WHERE user_id=(SELECT id FROM users WHERE username=${quoted_username});
 EOF
         fi
     fi
